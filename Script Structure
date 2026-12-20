@@ -1,0 +1,1653 @@
+-- ReiBacon Build Suite | Build smarter. Create better.
+local VERSION = "1.3.0-settings-presets"
+local RAYFIELD_URL = "https://sirius.menu/rayfield" -- classico, o mesmo que ja rodou
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats")
+local HttpService = game:GetService("HttpService")
+
+local env = (getgenv and getgenv()) or _G
+
+if type(env.ReiBaconBuildSuite) == "table" and type(env.ReiBaconBuildSuite.destroy) == "function" then
+	pcall(env.ReiBaconBuildSuite.destroy)
+end
+
+local cleanups = {}
+local rayfield = nil
+
+local function destroy()
+	for _, fn in ipairs(cleanups) do
+		pcall(fn)
+	end
+	cleanups = {}
+	if rayfield then
+		pcall(function() rayfield:Destroy() end)
+		rayfield = nil
+	end
+	env.ReiBaconBuildSuite = nil
+end
+env.ReiBaconBuildSuite = { destroy = destroy, version = VERSION }
+
+----------------------------------------------------------------
+-- CONFIGURATION
+----------------------------------------------------------------
+local ROOT = "ReiBaconBuildSuite"
+local CONFIG_PATH = ROOT .. "/config.json"
+
+local function lookup(name)
+	local ok, value = pcall(function() return env[name] end)
+	if ok and type(value) == "function" then return value end
+	local ok2, value2 = pcall(function() return getfenv()[name] end)
+	if ok2 and type(value2) == "function" then return value2 end
+	return nil
+end
+
+local fs = {}
+local caps = { functions = {}, persistent = false, reason = "nao testado" }
+for _, name in ipairs({ "readfile", "writefile", "isfile", "isfolder", "makefolder", "delfile", "listfiles",
+	"loadstring", "setclipboard", "request", "queue_on_teleport" }) do
+	fs[name] = lookup(name)
+	caps.functions[name] = fs[name] ~= nil
+end
+
+if fs.writefile and fs.readfile then
+	if fs.makefolder and fs.isfolder then
+		pcall(function() if not fs.isfolder(ROOT) then fs.makefolder(ROOT) end end)
+	end
+	local path, token = ROOT .. "/.probe", tostring(os.clock())
+	local wrote, werr = pcall(fs.writefile, path, token)
+	if wrote then
+		local read, got = pcall(fs.readfile, path)
+		if fs.delfile then pcall(fs.delfile, path) end
+		caps.persistent = (read and got == token)
+		caps.reason = caps.persistent and "ok" or "readback diferente do escrito"
+	else
+		caps.reason = "writefile falhou: " .. tostring(werr)
+	end
+else
+	caps.reason = "readfile/writefile ausentes"
+end
+
+local LANG_LABELS = { pt = "Portugues", en = "English", es = "Espanol" }
+local LANG_IDS = { "pt", "en", "es" }
+-- nomes dos temas embutidos do Rayfield: de memoria, nao validados no seu build
+local THEME_IDS = { "MidnightBlue", "Default", "DarkBlue", "Ocean", "Amethyst", "Green", "Light", "Serenity", "Bloom", "AmberGlow" }
+local THEME_SET = {}
+for _, id in ipairs(THEME_IDS) do THEME_SET[id] = true end
+local function themeLabel(id)
+	if id == "MidnightBlue" then return "Midnight Blue" end
+	return id
+end
+
+local config = {
+	theme = "MidnightBlue", language = "pt", notifications = true,
+	favorites = {}, history = {}, palettes = {}, presets = {},
+}
+if caps.persistent and fs.isfile and fs.isfile(CONFIG_PATH) then
+	local ok, decoded = pcall(function() return HttpService:JSONDecode(fs.readfile(CONFIG_PATH)) end)
+	if ok and type(decoded) == "table" then
+		for k, v in pairs(decoded) do config[k] = v end
+	end
+end
+for _, key in ipairs({ "favorites", "history", "palettes", "presets" }) do
+	if type(config[key]) ~= "table" then config[key] = {} end
+end
+if not LANG_LABELS[config.language] then config.language = "pt" end
+if not THEME_SET[config.theme] then config.theme = "MidnightBlue" end
+if type(config.notifications) ~= "boolean" then config.notifications = true end
+
+local function saveConfig()
+	if not caps.persistent then return false end
+	return pcall(function() fs.writefile(CONFIG_PATH, HttpService:JSONEncode(config)) end)
+end
+
+local LANG = config.language
+local function L(pt, en, es)
+	if LANG == "en" then return en or pt end
+	if LANG == "es" then return es or pt end
+	return pt
+end
+
+local hooks = {}
+
+----------------------------------------------------------------
+-- THEME: Midnight Blue (chaves do Rayfield classico, de memoria, nao verificadas)
+----------------------------------------------------------------
+local function rgb(r, g, b) return Color3.fromRGB(r, g, b) end
+
+local P = {
+	background = rgb(10, 14, 26),
+	surface = rgb(16, 22, 40),
+	surfaceHover = rgb(22, 30, 54),
+	accent = rgb(47, 108, 230),
+	text = rgb(255, 255, 255),
+	textSecondary = rgb(150, 160, 180),
+}
+
+local MidnightBlue = {
+	TextColor = P.text,
+	Background = P.background,
+	Topbar = P.surface,
+	Shadow = rgb(0, 0, 0),
+	NotificationBackground = P.surface,
+	NotificationActionsBackground = P.surfaceHover,
+	TabBackground = P.surface,
+	TabStroke = P.surfaceHover,
+	TabBackgroundSelected = P.accent,
+	TabTextColor = P.textSecondary,
+	SelectedTabTextColor = P.text,
+	ElementBackground = P.surface,
+	ElementBackgroundHover = P.surfaceHover,
+	SecondaryElementBackground = P.background,
+	ElementStroke = P.surfaceHover,
+	SecondaryElementStroke = P.surfaceHover,
+	SliderBackground = rgb(25, 50, 100),
+	SliderProgress = P.accent,
+	SliderStroke = P.accent,
+	ToggleBackground = P.background,
+	ToggleEnabled = P.accent,
+	ToggleDisabled = rgb(70, 78, 98),
+	ToggleEnabledStroke = P.accent,
+	ToggleDisabledStroke = rgb(90, 98, 118),
+	ToggleEnabledOuterStroke = P.surfaceHover,
+	ToggleDisabledOuterStroke = P.surfaceHover,
+	DropdownSelected = P.surfaceHover,
+	DropdownUnselected = P.surface,
+	InputBackground = P.background,
+	InputStroke = P.surfaceHover,
+	PlaceholderColor = P.textSecondary,
+}
+
+----------------------------------------------------------------
+-- INTERFACE
+----------------------------------------------------------------
+if not caps.functions.loadstring then
+	warn("[ReiBacon] loadstring indisponivel neste executor")
+	destroy()
+	return
+end
+
+local loaded, result = pcall(function()
+	return loadstring(game:HttpGet(RAYFIELD_URL))()
+end)
+if not loaded or type(result) ~= "table" then
+	warn("[ReiBacon] falha ao carregar Rayfield: " .. tostring(result))
+	destroy()
+	return
+end
+rayfield = result
+
+local function buildWindow(themeValue)
+	return rayfield:CreateWindow({
+		Name = "ReiBacon Build Suite",
+		LoadingTitle = "ReiBacon Build Suite",
+		LoadingSubtitle = "Build smarter. Create better.",
+		Theme = themeValue,
+		ConfigurationSaving = { Enabled = false },
+		DisableRayfieldPrompts = true,
+		KeySystem = false,
+	})
+end
+
+local chosenTheme = (config.theme == "MidnightBlue") and MidnightBlue or config.theme
+local okWin, window = pcall(buildWindow, chosenTheme)
+if not okWin and chosenTheme ~= MidnightBlue then
+	warn("[ReiBacon] tema '" .. tostring(config.theme) .. "' recusado, usando Midnight Blue")
+	okWin, window = pcall(buildWindow, MidnightBlue)
+end
+if not okWin then
+	warn("[ReiBacon] tema customizado recusado (" .. tostring(window) .. "), usando DarkBlue")
+	okWin, window = pcall(buildWindow, "DarkBlue")
+end
+if not okWin then
+	warn("[ReiBacon] nao foi possivel criar a janela: " .. tostring(window))
+	destroy()
+	return
+end
+
+local function notify(title, content, duration, force)
+	if config.notifications == false and not force then return end
+	pcall(function()
+		rayfield:Notify({ Title = title, Content = content, Duration = duration or 3 })
+	end)
+end
+
+local function safe(fn)
+	return function(...)
+		local ok, err = pcall(fn, ...)
+		if not ok then warn("[ReiBacon] " .. tostring(err)) end
+	end
+end
+
+local function firstOption(value)
+	if type(value) == "table" then return value[1] end
+	return value
+end
+
+local function copyText(text, what)
+	if fs.setclipboard then
+		local ok = pcall(fs.setclipboard, text)
+		if ok then
+			notify(L("Copiado", "Copied", "Copiado"), what, 2)
+			return true
+		end
+	end
+	notify(L("Clipboard indisponivel", "Clipboard unavailable", "Portapapeles no disponible"),
+		L("Use Salvar em arquivo ou copie do console.", "Use Save to file or copy from the console.", "Usa Guardar en archivo o copia de la consola."), 5)
+	return false
+end
+
+local function indexOf(list, value)
+	for i, v in ipairs(list) do
+		if v == value then return i end
+	end
+	return nil
+end
+
+local function cleanName(text)
+	local name = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	return name:sub(1, 24)
+end
+
+----------------------------------------------------------------
+-- HOME
+----------------------------------------------------------------
+local player = Players.LocalPlayer
+
+do
+	local home = window:CreateTab("HOME")
+	local unavailable = L("indisponivel", "unavailable", "no disponible")
+
+	home:CreateSection(L("Perfil", "Profile", "Perfil"))
+	home:CreateParagraph({
+		Title = player.DisplayName .. " (@" .. player.Name .. ")",
+		Content = "UserId: " .. tostring(player.UserId),
+	})
+
+	home:CreateSection("Status")
+	local fpsLabel = home:CreateLabel("FPS: ...")
+	local pingLabel = home:CreateLabel("Ping: ...")
+	home:CreateLabel(L("Versao: ", "Version: ", "Version: ") .. VERSION)
+	home:CreateLabel("PlaceId: " .. tostring(game.PlaceId))
+	home:CreateLabel(L("Servidor: ", "Server: ", "Servidor: ") .. (game.JobId ~= "" and game.JobId or unavailable))
+
+	home:CreateSection(L("Diagnostico do executor", "Executor diagnostics", "Diagnostico del ejecutor"))
+	local lines = {}
+	for name, present in pairs(caps.functions) do
+		lines[#lines + 1] = name .. ": " .. (present and L("sim", "yes", "si") or L("nao", "no", "no"))
+	end
+	table.sort(lines)
+	lines[#lines + 1] = L("Persistencia real (escrita e leitura): ", "Real persistence (write and read): ", "Persistencia real (escritura y lectura): ")
+		.. (caps.persistent and L("sim", "yes", "si") or L("nao", "no", "no")) .. " (" .. caps.reason .. ")"
+	home:CreateParagraph({
+		Title = L("Funcoes detectadas", "Detected functions", "Funciones detectadas"),
+		Content = table.concat(lines, "\n"),
+	})
+
+	local function readPing()
+		local ok, value = pcall(function() return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
+		if ok and type(value) == "number" then
+			return string.format("%d ms", math.floor(value + 0.5))
+		end
+		return unavailable
+	end
+
+	local frames, last = 0, os.clock()
+	local heartbeat = RunService.Heartbeat:Connect(function()
+		frames += 1
+		local now = os.clock()
+		if now - last >= 1 then
+			pcall(function()
+				fpsLabel:Set("FPS: " .. tostring(math.floor(frames / (now - last) + 0.5)))
+				pingLabel:Set("Ping: " .. readPing())
+			end)
+			frames, last = 0, now
+		end
+	end)
+	cleanups[#cleanups + 1] = function() heartbeat:Disconnect() end
+end
+
+----------------------------------------------------------------
+-- BUILD TOOLS: inspector e descoberta (somente leitura)
+-- O texto dos relatorios fica em portugues de proposito (e para o desenvolvedor).
+----------------------------------------------------------------
+do
+	local btTab = window:CreateTab("BUILD TOOLS")
+
+	local REMOTE_CLASSES = { RemoteEvent = true, RemoteFunction = true, UnreliableRemoteEvent = true }
+	local MAX_PREVIEW_LINES = 40
+
+	local bt = { lastText = "", lastInspect = "Nenhuma inspecao feita ainda." }
+
+	local function readProp(inst, prop)
+		local ok, value = pcall(function() return inst[prop] end)
+		if ok then return value end
+		return nil
+	end
+
+	local function fmtValue(v)
+		if v == nil then return "n/d" end
+		return tostring(v)
+	end
+
+	local function fmtVector(v)
+		if typeof(v) == "Vector3" then
+			return string.format("%.2f, %.2f, %.2f", v.X, v.Y, v.Z)
+		end
+		return "n/d"
+	end
+
+	local function fmtColor(c)
+		if typeof(c) == "Color3" then
+			return string.format("#%02X%02X%02X", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+		end
+		return "n/d"
+	end
+
+	local function inspectText(inst)
+		if not inst then return "Nada encontrado." end
+		local out = {}
+		out[#out + 1] = "Nome: " .. inst.Name
+		out[#out + 1] = "Classe: " .. inst.ClassName
+		local okPath, path = pcall(function() return inst:GetFullName() end)
+		out[#out + 1] = "Caminho: " .. (okPath and path or "n/d")
+
+		if inst:IsA("BasePart") then
+			out[#out + 1] = "Material: " .. fmtValue(readProp(inst, "Material"))
+			out[#out + 1] = "Transparency: " .. fmtValue(readProp(inst, "Transparency"))
+			out[#out + 1] = "Reflectance: " .. fmtValue(readProp(inst, "Reflectance"))
+			out[#out + 1] = "Color: " .. fmtColor(readProp(inst, "Color"))
+			out[#out + 1] = "Size: " .. fmtVector(readProp(inst, "Size"))
+			out[#out + 1] = "Position: " .. fmtVector(readProp(inst, "Position"))
+			out[#out + 1] = "Anchored: " .. fmtValue(readProp(inst, "Anchored"))
+			out[#out + 1] = "CanCollide: " .. fmtValue(readProp(inst, "CanCollide"))
+		end
+		if inst:IsA("MeshPart") then
+			out[#out + 1] = "MeshId: " .. fmtValue(readProp(inst, "MeshId"))
+			out[#out + 1] = "TextureID: " .. fmtValue(readProp(inst, "TextureID"))
+		end
+
+		local okModel, model = pcall(function() return inst:FindFirstAncestorOfClass("Model") end)
+		if okModel and model then
+			out[#out + 1] = "Model pai: " .. model:GetFullName()
+		end
+
+		local okAttr, attrs = pcall(function() return inst:GetAttributes() end)
+		if okAttr and type(attrs) == "table" then
+			local n = 0
+			for key, value in pairs(attrs) do
+				n += 1
+				if n <= 20 then out[#out + 1] = "Attribute " .. tostring(key) .. " = " .. tostring(value) end
+			end
+			if n > 20 then out[#out + 1] = "... (+" .. (n - 20) .. " attributes)" end
+		end
+		return table.concat(out, "\n")
+	end
+
+	local function raycastFromScreenCenter()
+		local camera = workspace.CurrentCamera
+		if not camera then return nil end
+		local size = camera.ViewportSize
+		local ray = camera:ViewportPointToRay(size.X / 2, size.Y / 2)
+		local params = RaycastParams.new()
+		local okFilter = pcall(function() params.FilterType = Enum.RaycastFilterType.Exclude end)
+		if not okFilter then
+			pcall(function() params.FilterType = Enum.RaycastFilterType.Blacklist end)
+		end
+		if player.Character then
+			params.FilterDescendantsInstances = { player.Character }
+		end
+		local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
+		return hit and hit.Instance or nil
+	end
+
+	local function mouseTarget()
+		local ok, target = pcall(function() return player:GetMouse().Target end)
+		if ok then return target end
+		return nil
+	end
+
+	local function remotesText()
+		local ok, text = pcall(function()
+			local out, count = {}, 0
+			for _, root in ipairs({ game:GetService("ReplicatedStorage"), workspace }) do
+				for _, d in ipairs(root:GetDescendants()) do
+					if REMOTE_CLASSES[d.ClassName] then
+						count += 1
+						out[#out + 1] = d.ClassName .. "  " .. d:GetFullName()
+					end
+				end
+			end
+			table.insert(out, 1, "Remotes em ReplicatedStorage e Workspace: " .. count)
+			return table.concat(out, "\n")
+		end)
+		if ok then return text end
+		return "Falha ao listar remotes: " .. tostring(text)
+	end
+
+	local function guiText()
+		local ok, text = pcall(function()
+			local out = {}
+			local function addTools(title, container)
+				out[#out + 1] = title
+				if not container then
+					out[#out + 1] = "  (indisponivel)"
+					return
+				end
+				local n = 0
+				for _, child in ipairs(container:GetChildren()) do
+					if child:IsA("Tool") then
+						n += 1
+						out[#out + 1] = "  Tool: " .. child.Name
+					end
+				end
+				if n == 0 then out[#out + 1] = "  (nenhuma)" end
+			end
+			addTools("Backpack:", player:FindFirstChildOfClass("Backpack"))
+			addTools("Character:", player.Character)
+			out[#out + 1] = "PlayerGui:"
+			local playerGui = player:FindFirstChildOfClass("PlayerGui")
+			if playerGui then
+				for _, gui in ipairs(playerGui:GetChildren()) do
+					local enabled = gui:IsA("ScreenGui") and tostring(gui.Enabled) or "n/a"
+					out[#out + 1] = "  " .. gui.ClassName .. "  " .. gui.Name .. "  Enabled=" .. enabled .. "  descendentes=" .. #gui:GetDescendants()
+				end
+			else
+				out[#out + 1] = "  (indisponivel)"
+			end
+			return table.concat(out, "\n")
+		end)
+		if ok then return text end
+		return "Falha ao listar Backpack/PlayerGui: " .. tostring(text)
+	end
+
+	local function workspaceText()
+		local ok, text = pcall(function()
+			local out = {}
+			local children = workspace:GetChildren()
+			out[#out + 1] = "Filhos diretos do Workspace: " .. #children
+			for i = 1, math.min(#children, 60) do
+				local child = children[i]
+				local okCount, count = pcall(function() return #child:GetDescendants() end)
+				out[#out + 1] = "  " .. child.ClassName .. "  " .. child.Name .. "  descendentes=" .. (okCount and count or "n/d")
+			end
+			if #children > 60 then out[#out + 1] = "  ... (+" .. (#children - 60) .. " filhos)" end
+			return table.concat(out, "\n")
+		end)
+		if ok then return text end
+		return "Falha ao mapear Workspace: " .. tostring(text)
+	end
+
+	local function previewText(text, maxLines)
+		local shown, count = {}, 0
+		for line in (text .. "\n"):gmatch("(.-)\n") do
+			count += 1
+			if count <= maxLines then shown[#shown + 1] = line end
+		end
+		if count > maxLines then
+			shown[#shown + 1] = "... (+" .. (count - maxLines) .. " "
+				.. L("linhas; use Copiar ou Salvar para ver tudo)", "lines; use Copy or Save to see everything)", "lineas; usa Copiar o Guardar para ver todo)")
+		end
+		return table.concat(shown, "\n")
+	end
+
+	local function saveDump(fileName, text)
+		if not (caps.persistent and fs.writefile) then
+			return false, L("persistencia indisponivel neste executor", "persistence unavailable in this executor", "persistencia no disponible en este ejecutor")
+		end
+		local path = ROOT .. "/" .. fileName
+		local ok, err = pcall(fs.writefile, path, text)
+		if ok then return true, path end
+		return false, tostring(err)
+	end
+
+	local function fullReport()
+		return table.concat({
+			"ReiBacon Build Suite " .. VERSION .. " | " .. os.date("%Y-%m-%d %H:%M:%S"),
+			"PlaceId: " .. tostring(game.PlaceId),
+			"",
+			"== Ultima inspecao ==",
+			bt.lastInspect,
+			"",
+			"== Remotes ==",
+			remotesText(),
+			"",
+			"== Backpack e PlayerGui ==",
+			guiText(),
+			"",
+			"== Workspace ==",
+			workspaceText(),
+		}, "\n")
+	end
+
+	local resultParagraph
+
+	local function showResult(title, text)
+		bt.lastText = text
+		pcall(function()
+			resultParagraph:Set({ Title = title, Content = previewText(text, MAX_PREVIEW_LINES) })
+		end)
+	end
+
+	btTab:CreateSection("Inspector")
+
+	btTab:CreateButton({
+		Name = L("Inspecionar o que esta no centro da tela", "Inspect what is at the screen center", "Inspeccionar lo que esta en el centro de la pantalla"),
+		Callback = safe(function()
+			local text = inspectText(raycastFromScreenCenter())
+			bt.lastInspect = text
+			showResult(L("Inspecao (centro da tela)", "Inspection (screen center)", "Inspeccion (centro de la pantalla)"), text)
+		end),
+	})
+
+	btTab:CreateButton({
+		Name = L("Inspecionar o que o mouse/toque aponta", "Inspect what the mouse/touch points at", "Inspeccionar lo que apunta el mouse/toque"),
+		Callback = safe(function()
+			local text = inspectText(mouseTarget())
+			bt.lastInspect = text
+			showResult(L("Inspecao (mouse/toque)", "Inspection (mouse/touch)", "Inspeccion (mouse/toque)"), text)
+		end),
+	})
+
+	btTab:CreateSection(L("Descoberta do Build Mode (somente leitura)", "Build Mode discovery (read only)", "Descubrimiento del Build Mode (solo lectura)"))
+
+	btTab:CreateButton({
+		Name = L("Listar remotes", "List remotes", "Listar remotes"),
+		Callback = safe(function() showResult("Remotes", remotesText()) end),
+	})
+
+	btTab:CreateButton({
+		Name = L("Listar Backpack, Character e PlayerGui", "List Backpack, Character and PlayerGui", "Listar Backpack, Character y PlayerGui"),
+		Callback = safe(function() showResult("Backpack / PlayerGui", guiText()) end),
+	})
+
+	btTab:CreateButton({
+		Name = L("Mapear Workspace", "Map Workspace", "Mapear Workspace"),
+		Callback = safe(function() showResult("Workspace", workspaceText()) end),
+	})
+
+	btTab:CreateSection(L("Resultado", "Result", "Resultado"))
+
+	resultParagraph = btTab:CreateParagraph({
+		Title = L("Resultado", "Result", "Resultado"),
+		Content = L("Use os botoes acima. O resultado aparece aqui.", "Use the buttons above. The result appears here.", "Usa los botones de arriba. El resultado aparece aqui."),
+	})
+
+	btTab:CreateButton({
+		Name = L("Copiar resultado", "Copy result", "Copiar resultado"),
+		Callback = safe(function()
+			if bt.lastText == "" then
+				notify("Build Tools", L("Nada para copiar ainda.", "Nothing to copy yet.", "Nada que copiar todavia."), 3)
+				return
+			end
+			copyText(bt.lastText, L("Resultado copiado", "Result copied", "Resultado copiado"))
+		end),
+	})
+
+	btTab:CreateButton({
+		Name = L("Salvar resultado em arquivo", "Save result to file", "Guardar resultado en archivo"),
+		Callback = safe(function()
+			if bt.lastText == "" then
+				notify("Build Tools", L("Nada para salvar ainda.", "Nothing to save yet.", "Nada que guardar todavia."), 3)
+				return
+			end
+			local ok, info = saveDump("ultimo_resultado.txt", bt.lastText)
+			notify("Build Tools", ok and (L("Salvo em ", "Saved to ", "Guardado en ") .. info)
+				or (L("Nao salvou: ", "Not saved: ", "No se guardo: ") .. info), 5)
+		end),
+	})
+
+	btTab:CreateButton({
+		Name = L("Relatorio completo (copiar e salvar)", "Full report (copy and save)", "Informe completo (copiar y guardar)"),
+		Callback = safe(function()
+			local report = fullReport()
+			bt.lastText = report
+			local copied = copyText(report, L("Relatorio copiado", "Report copied", "Informe copiado"))
+			local ok, info = saveDump("relatorio_build.txt", report)
+			showResult(L("Relatorio completo", "Full report", "Informe completo"), report)
+			if not copied and not ok then
+				warn("[ReiBacon] relatorio nao pode ser copiado nem salvo; texto completo abaixo")
+				print(report)
+				notify("Build Tools", L("Sem clipboard e sem arquivo: o relatorio foi impresso no console.",
+					"No clipboard and no file: the report was printed to the console.",
+					"Sin portapapeles ni archivo: el informe se imprimio en la consola."), 6)
+			elseif ok then
+				notify("Build Tools", L("Relatorio salvo em ", "Report saved to ", "Informe guardado en ") .. info, 5)
+			end
+		end),
+	})
+end
+
+----------------------------------------------------------------
+-- COLOR STUDIO: dados (16 categorias x 10 cores) e funcoes puras
+----------------------------------------------------------------
+local CATEGORIES = {
+	{ name = "Forest", tags = "Nature, Trees, Forest", data = "Sage Green:85A77B;Moss:6B8E4E;Fern:5F8F5A;Pine:3F6B4F;Olive Leaf:7A8F4A;Juniper:4F7A63;Bark Brown:7A5C45;Lichen:A3B18A;Canopy:55805C;Forest Floor:6E5A3F" },
+	{ name = "Meadow", tags = "Nature, Grass, Field", data = "Fresh Grass:7DAA55;Spring Green:8FBF6A;Clover:6FA567;Lime Meadow:A6C65A;Wild Grass:9DB36B;Dewy Green:8DBB8A;Hay:C8B56A;Daisy:E8DDA0;Buttercup:E0C860;Meadow Shade:5F8E4C" },
+	{ name = "Ocean", tags = "Water, Sea, Blue", data = "Deep Sea:3E6E8E;Open Water:4F86A8;Tidal Blue:5B96B8;Ocean Teal:3F8A94;Sea Glass:7FB5B0;Reef:4E9EA6;Harbor:5A7E94;Wave Crest:8DB8CC;Abyss Slate:44667E;Kelp Blue:4C8C86" },
+	{ name = "Shallow Water", tags = "Water, Lagoon, Pool", data = "Lagoon:6FC0C8;Aqua Shore:86CFCF;Clear Pool:9AD6DA;Turquoise Shallows:5BBFBA;Mint Water:A6DDCB;Sandy Bottom:CFE0D0;Seafoam:8CCFB8;Pale Tide:B5DDE2;Cyan Ripple:78C4D4;Glass Blue:A0CCE0" },
+	{ name = "Sky", tags = "Sky, Clouds, Air", data = "Clear Sky:7FB2E0;Morning Blue:9CC5EA;Cloud White:E6EDF5;Overcast:AAB7C4;Storm Gray:7F8C9B;Horizon:B5D1E6;Cirrus:CBD9E8;Day Azure:6AA3D8;Twilight Blue:6F86B8;Dusk Haze:9AA3C4" },
+	{ name = "Sunset", tags = "Warm, Sky, Dusk", data = "Amber Glow:DDA066;Coral Dusk:DF907C;Rose Horizon:D98A9A;Peach Cloud:E8B99C;Golden Hour:DDBE78;Burnt Orange:D9784A;Violet Dusk:A685B8;Plum Sky:8D6C9C;Warm Salmon:E0A08C;Copper Sun:D08A52" },
+	{ name = "Desert", tags = "Sand, Dry, Canyon", data = "Dune Sand:D9BF8F;Sandstone:C9A878;Dry Clay:B98C65;Mesa:C47F5A;Canyon Rust:B4694A;Sunbaked:D2A56B;Cactus Green:7C9A6B;Pale Dust:E0CDAA;Sage Brush:9AA484;Terracotta Sand:C58E6C" },
+	{ name = "Earth", tags = "Soil, Dirt, Clay", data = "Rich Soil:7A5C46;Clay:A5714E;Loam:6D5440;Mud:8A6E55;Ochre:B88A4A;Umber:8B6B4E;Rust Dirt:A0603F;Peat:6A5444;Gravel Path:9A8A78;Sienna:B0714A" },
+	{ name = "Stone", tags = "Rock, Mountain, Wall", data = "Granite:8A8F94;Slate:6E7A86;Limestone:CFCBBF;Cobblestone:9C9A94;River Rock:A9ADB0;Basalt:5F666D;Sandstone Gray:B3A999;Mossy Stone:8A9585;Marble:E2E2E0;Flint:78808A" },
+	{ name = "Snow", tags = "Winter, Ice, Cold", data = "Fresh Snow:F2F6FA;Frost:DCE8F2;Ice Blue:BFD8EA;Glacier:A9CBE0;Powder:E8EEF4;Snow Shadow:B8C8D8;Winter Haze:CCD6E0;Frozen Lake:9CBFD6;Icicle:D4E6F0;Cold Slate:A0B0C0" },
+	{ name = "Autumn", tags = "Leaves, Harvest, Warm", data = "Maple Red:B8553F;Pumpkin:D9803F;Harvest Gold:D4A64A;Fallen Leaf:B9763E;Oak Brown:8E6A44;Rusty Orange:C8693F;Burgundy Leaf:9A4B4B;Mustard:C9A03C;Cider:C98B4A;Dried Moss:8F8A4E" },
+	{ name = "Sakura", tags = "Blossom, Pink, Spring", data = "Cherry Blossom:F0C4D0;Petal Pink:E8A6BA;Soft Blush:F4D4DA;Rose Quartz:D9A3B3;Pink Mist:EBC0CC;Magenta Bloom:C97B9A;Peony:DE8EA8;Spring Lilac:C6A9D0;Pale Plum:B891A8;Branch Brown:8A6A62" },
+	{ name = "Tropical", tags = "Jungle, Beach, Palm", data = "Palm Green:4FA568;Jungle:3E8A5E;Parrot Lime:8FC95A;Lagoon Teal:3FA5A0;Hibiscus:D9627A;Mango:DDAA55;Papaya:DD966A;Orchid:B873B0;Bamboo:A3B868;Sunny Sand:E8D6A0" },
+	{ name = "Urban", tags = "City, Street, Building", data = "Asphalt:5C6068;Concrete:A6A8AB;Brick Red:A85A4A;Sidewalk:C0C0BE;Steel:7C8793;Glass Tower:7FA3B8;Rooftop Gray:8E949B;Neon Night:6A78C4;Warm Brick:B86F55;Street Lamp:DEC882" },
+	{ name = "Ancient Temple", tags = "Ruins, Temple, Old", data = "Weathered Stone:9B9585;Mossy Ruin:7D8A6A;Old Gold:C2A85A;Jade Carving:6FA88A;Faded Terracotta:B8806A;Aged Marble:D6D0C0;Ancient Bronze:A58B5A;Temple Red:A8503F;Sandy Altar:CBB892;Vine Green:6E8A5A" },
+	{ name = "Fantasy", tags = "Magic, Mystic, Glow", data = "Enchanted Violet:9A78C6;Fairy Pink:E3A0CC;Crystal Blue:78B4E0;Mystic Teal:5CB8B0;Dragon Green:6AAE70;Ember Orange:DA8F66;Moonlit Lilac:B8A8D8;Arcane Indigo:6A6CB8;Elixir Gold:E0C070;Witchwood:8A6AA0" },
+}
+
+local function toHsl(r, g, b)
+	r, g, b = r / 255, g / 255, b / 255
+	local mx, mn = math.max(r, g, b), math.min(r, g, b)
+	local l = (mx + mn) / 2
+	local s = 0
+	if mx ~= mn then
+		local d = mx - mn
+		s = (l > 0.5) and d / (2 - mx - mn) or d / (mx + mn)
+	end
+	return s, l
+end
+
+local function linear(c)
+	c = c / 255
+	return (c <= 0.03928) and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4
+end
+
+local function relLuminance(r, g, b)
+	return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+end
+
+local function contrastRatio(a, b)
+	local l1 = relLuminance(a.r, a.g, a.b)
+	local l2 = relLuminance(b.r, b.g, b.b)
+	if l1 < l2 then l1, l2 = l2, l1 end
+	return (l1 + 0.05) / (l2 + 0.05)
+end
+
+local function rgbDistance(a, b)
+	return math.sqrt((a.r - b.r) ^ 2 + (a.g - b.g) ^ 2 + (a.b - b.b) ^ 2)
+end
+
+local colors, byHex, byLabel = {}, {}, {}
+local categoryNames = {}
+for _, category in ipairs(CATEGORIES) do
+	categoryNames[#categoryNames + 1] = category.name
+	for name, hex in category.data:gmatch("([^;:]+):(%x%x%x%x%x%x)") do
+		local r = tonumber(hex:sub(1, 2), 16)
+		local g = tonumber(hex:sub(3, 4), 16)
+		local b = tonumber(hex:sub(5, 6), 16)
+		local s, l = toHsl(r, g, b)
+		local entry = {
+			name = name,
+			hex = "#" .. hex:upper(),
+			r = r, g = g, b = b,
+			sat = s, lum = l,
+			category = category.name,
+			tags = category.tags,
+			color3 = Color3.fromRGB(r, g, b),
+			label = name .. "  #" .. hex:upper(),
+		}
+		colors[#colors + 1] = entry
+		byHex[entry.hex] = entry
+		byLabel[entry.label] = entry
+	end
+end
+
+local function cleanList(list)
+	local out = {}
+	for _, hex in ipairs(list) do
+		if type(hex) == "string" and byHex[hex] then out[#out + 1] = hex end
+	end
+	return out
+end
+config.favorites = cleanList(config.favorites)
+config.history = cleanList(config.history)
+
+local MAX_RESULTS = 60
+local MAX_HISTORY = 20
+local MAX_PALETTES = 20
+local MAX_PALETTE_COLORS = 8
+
+local function rgbText(e) return string.format("%d, %d, %d", e.r, e.g, e.b) end
+local function pct(x) return string.format("%d%%", math.floor(x * 100 + 0.5)) end
+
+----------------------------------------------------------------
+-- COLOR STUDIO: interface
+----------------------------------------------------------------
+do
+	local state = {
+		source = "ALL",
+		query = "",
+		selected = nil,
+		compareA = nil,
+		compareB = nil,
+		paletteName = nil,
+		typedPaletteName = "",
+	}
+
+	local sourceDefs = {
+		{ id = "ALL", label = L("Todas", "All", "Todas") },
+		{ id = "FAV", label = L("Favoritos", "Favorites", "Favoritos") },
+		{ id = "HIST", label = L("Historico", "History", "Historial") },
+	}
+	for _, name in ipairs(categoryNames) do
+		sourceDefs[#sourceDefs + 1] = { id = name, label = name }
+	end
+	local sourceOptions, sourceByLabel = {}, {}
+	for _, def in ipairs(sourceDefs) do
+		sourceOptions[#sourceOptions + 1] = def.label
+		sourceByLabel[def.label] = def.id
+	end
+
+	local function filteredColors()
+		local pool = {}
+		if state.source == "ALL" then
+			pool = colors
+		elseif state.source == "FAV" then
+			for _, hex in ipairs(config.favorites) do pool[#pool + 1] = byHex[hex] end
+		elseif state.source == "HIST" then
+			for _, hex in ipairs(config.history) do pool[#pool + 1] = byHex[hex] end
+		else
+			for _, e in ipairs(colors) do
+				if e.category == state.source then pool[#pool + 1] = e end
+			end
+		end
+
+		local q = state.query:lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("^#", "")
+		if q == "" then return pool end
+
+		local out = {}
+		for _, e in ipairs(pool) do
+			if e.name:lower():find(q, 1, true) or e.hex:lower():find(q, 1, true) then
+				out[#out + 1] = e
+			end
+		end
+		return out
+	end
+
+	local function isFavorite(e)
+		return indexOf(config.favorites, e.hex) ~= nil
+	end
+
+	local csTab = window:CreateTab("COLOR STUDIO")
+	local colorDropdown, resultsLabel, infoParagraph, previewPicker
+	local compareParagraph, pickerA, pickerB
+	local paletteDropdown, palettePreviewParagraph
+	local palettePickers = {}
+	local refreshing = false
+
+	local noSelectionTitle = L("Nenhuma cor selecionada", "No color selected", "Ningun color seleccionado")
+	local noSelectionBody = L("Escolha uma cor na lista acima.", "Pick a color from the list above.", "Elige un color de la lista de arriba.")
+
+	local function refreshColorList()
+		local list = filteredColors()
+		local options = {}
+		for i = 1, math.min(#list, MAX_RESULTS) do
+			options[#options + 1] = list[i].label
+		end
+		refreshing = true
+		if colorDropdown then
+			pcall(function() colorDropdown:Refresh(options) end)
+		end
+		refreshing = false
+		local text = L("Resultados: ", "Results: ", "Resultados: ") .. #list
+		if #list > MAX_RESULTS then
+			text = text .. L(" (mostrando " .. MAX_RESULTS .. ", refine a busca ou escolha uma categoria)",
+				" (showing " .. MAX_RESULTS .. ", refine the search or pick a category)",
+				" (mostrando " .. MAX_RESULTS .. ", refina la busqueda o elige una categoria)")
+		end
+		if resultsLabel then pcall(function() resultsLabel:Set(text) end) end
+	end
+
+	local function describe(e)
+		return table.concat({
+			"HEX: " .. e.hex .. "   RGB: " .. rgbText(e),
+			L("Categoria: ", "Category: ", "Categoria: ") .. e.category,
+			L("Luminosidade: ", "Lightness: ", "Luminosidad: ") .. pct(e.lum) .. L("   Saturacao: ", "   Saturation: ", "   Saturacion: ") .. pct(e.sat),
+			"Tags: " .. e.tags,
+			L("Favorito: ", "Favorite: ", "Favorito: ") .. (isFavorite(e) and L("sim", "yes", "si") or L("nao", "no", "no")),
+		}, "\n")
+	end
+
+	local function updateInfo()
+		local e = state.selected
+		if not infoParagraph then return end
+		pcall(function()
+			if e then
+				infoParagraph:Set({ Title = e.name, Content = describe(e) })
+			else
+				infoParagraph:Set({ Title = noSelectionTitle, Content = noSelectionBody })
+			end
+		end)
+	end
+
+	local function pushHistory(e)
+		local i = indexOf(config.history, e.hex)
+		if i then table.remove(config.history, i) end
+		table.insert(config.history, 1, e.hex)
+		while #config.history > MAX_HISTORY do table.remove(config.history) end
+		saveConfig()
+	end
+
+	local function selectColor(e)
+		state.selected = e
+		pushHistory(e)
+		updateInfo()
+		if previewPicker then pcall(function() previewPicker:Set(e.color3) end) end
+	end
+
+	local function requireSelection()
+		if not state.selected then
+			notify("Color Studio", L("Selecione uma cor primeiro.", "Select a color first.", "Selecciona un color primero."), 3)
+			return nil
+		end
+		return state.selected
+	end
+
+	csTab:CreateSection(L("Buscar cores", "Search colors", "Buscar colores"))
+
+	local searchInput
+	searchInput = csTab:CreateInput({
+		Name = L("Pesquisar por nome ou HEX", "Search by name or HEX", "Buscar por nombre o HEX"),
+		PlaceholderText = L("ex: moss, 85A7, granite", "e.g. moss, 85A7, granite", "ej: moss, 85A7, granite"),
+		RemoveTextAfterFocusLost = false,
+		Callback = safe(function(text)
+			state.query = tostring(text or "")
+			refreshColorList()
+		end),
+	})
+
+	csTab:CreateButton({
+		Name = L("Limpar pesquisa", "Clear search", "Limpiar busqueda"),
+		Callback = safe(function()
+			state.query = ""
+			pcall(function() searchInput:Set("") end)
+			refreshColorList()
+		end),
+	})
+
+	csTab:CreateDropdown({
+		Name = L("Categoria / Fonte", "Category / Source", "Categoria / Fuente"),
+		Options = sourceOptions,
+		CurrentOption = { sourceOptions[1] },
+		MultipleOptions = false,
+		Callback = safe(function(option)
+			if refreshing then return end
+			local id = sourceByLabel[firstOption(option)]
+			if id and id ~= state.source then
+				state.source = id
+				refreshColorList()
+			end
+		end),
+	})
+
+	resultsLabel = csTab:CreateLabel(L("Resultados: ...", "Results: ...", "Resultados: ..."))
+
+	local initialOptions = {}
+	for i = 1, math.min(#colors, MAX_RESULTS) do initialOptions[#initialOptions + 1] = colors[i].label end
+
+	colorDropdown = csTab:CreateDropdown({
+		Name = L("Cor", "Color", "Color"),
+		Options = initialOptions,
+		CurrentOption = {},
+		MultipleOptions = false,
+		Callback = safe(function(option)
+			if refreshing then return end
+			local e = byLabel[firstOption(option)]
+			if e then selectColor(e) end
+		end),
+	})
+
+	csTab:CreateSection(L("Cor selecionada", "Selected color", "Color seleccionado"))
+
+	infoParagraph = csTab:CreateParagraph({ Title = noSelectionTitle, Content = noSelectionBody })
+
+	previewPicker = csTab:CreateColorPicker({
+		Name = L("Previa da cor", "Color preview", "Vista previa del color"),
+		Color = P.surface,
+		Callback = function() end,
+	})
+
+	csTab:CreateButton({
+		Name = L("Copiar HEX", "Copy HEX", "Copiar HEX"),
+		Callback = safe(function()
+			local e = requireSelection()
+			if e then copyText(e.hex, "HEX: " .. e.hex) end
+		end),
+	})
+
+	csTab:CreateButton({
+		Name = L("Copiar RGB", "Copy RGB", "Copiar RGB"),
+		Callback = safe(function()
+			local e = requireSelection()
+			if e then copyText(rgbText(e), "RGB: " .. rgbText(e)) end
+		end),
+	})
+
+	csTab:CreateButton({
+		Name = L("Favoritar / Desfavoritar", "Favorite / Unfavorite", "Favorito / Quitar favorito"),
+		Callback = safe(function()
+			local e = requireSelection()
+			if not e then return end
+			local i = indexOf(config.favorites, e.hex)
+			if i then
+				table.remove(config.favorites, i)
+				notify(L("Favoritos", "Favorites", "Favoritos"), e.name .. L(" removida dos favoritos.", " removed from favorites.", " quitada de favoritos."), 2)
+			else
+				table.insert(config.favorites, 1, e.hex)
+				notify(L("Favoritos", "Favorites", "Favoritos"), e.name .. L(" adicionada aos favoritos.", " added to favorites.", " anadida a favoritos."), 2)
+			end
+			saveConfig()
+			updateInfo()
+			if state.source == "FAV" then refreshColorList() end
+		end),
+	})
+
+	csTab:CreateSection(L("Comparar cores", "Compare colors", "Comparar colores"))
+
+	local compareTitle = L("Comparacao", "Comparison", "Comparacion")
+	compareParagraph = csTab:CreateParagraph({
+		Title = compareTitle,
+		Content = L("Guarde uma cor como A e outra como B.", "Store one color as A and another as B.", "Guarda un color como A y otro como B."),
+	})
+	pickerA = csTab:CreateColorPicker({ Name = L("Cor A", "Color A", "Color A"), Color = P.surface, Callback = function() end })
+	pickerB = csTab:CreateColorPicker({ Name = L("Cor B", "Color B", "Color B"), Color = P.surface, Callback = function() end })
+
+	local function updateCompare()
+		local a, b = state.compareA, state.compareB
+		local empty = L("(vazia)", "(empty)", "(vacia)")
+		local out = {
+			"A: " .. (a and (a.name .. "  " .. a.hex .. "  RGB " .. rgbText(a)) or empty),
+			"B: " .. (b and (b.name .. "  " .. b.hex .. "  RGB " .. rgbText(b)) or empty),
+		}
+		if a and b then
+			out[#out + 1] = L("Diferenca de luminosidade: ", "Lightness difference: ", "Diferencia de luminosidad: ")
+				.. string.format("%d", math.floor(math.abs(a.lum - b.lum) * 100 + 0.5)) .. L(" pontos", " points", " puntos")
+			out[#out + 1] = L("Contraste: ", "Contrast: ", "Contraste: ") .. string.format("%.2f:1", contrastRatio(a, b))
+			out[#out + 1] = L("Distancia RGB: ", "RGB distance: ", "Distancia RGB: ") .. string.format("%.0f", rgbDistance(a, b))
+		end
+		pcall(function() compareParagraph:Set({ Title = compareTitle, Content = table.concat(out, "\n") }) end)
+	end
+
+	csTab:CreateButton({
+		Name = L("Guardar selecionada como A", "Store selected as A", "Guardar seleccionado como A"),
+		Callback = safe(function()
+			local e = requireSelection()
+			if not e then return end
+			state.compareA = e
+			pcall(function() pickerA:Set(e.color3) end)
+			updateCompare()
+		end),
+	})
+
+	csTab:CreateButton({
+		Name = L("Guardar selecionada como B", "Store selected as B", "Guardar seleccionado como B"),
+		Callback = safe(function()
+			local e = requireSelection()
+			if not e then return end
+			state.compareB = e
+			pcall(function() pickerB:Set(e.color3) end)
+			updateCompare()
+		end),
+	})
+
+	csTab:CreateSection(L("Paletas personalizadas", "Custom palettes", "Paletas personalizadas"))
+
+	local function findPalette(name)
+		for i, palette in ipairs(config.palettes) do
+			if palette.name == name then return palette, i end
+		end
+		return nil
+	end
+
+	local function paletteNameTaken(name, ignore)
+		for _, palette in ipairs(config.palettes) do
+			if palette ~= ignore and palette.name:lower() == name:lower() then return true end
+		end
+		return false
+	end
+
+	local function cleanPalettes()
+		local out = {}
+		for _, palette in ipairs(config.palettes) do
+			if type(palette) == "table" and type(palette.name) == "string" and type(palette.colors) == "table" then
+				palette.colors = cleanList(palette.colors)
+				out[#out + 1] = palette
+			end
+		end
+		config.palettes = out
+	end
+	cleanPalettes()
+
+	local function paletteOptions()
+		local options = {}
+		for _, palette in ipairs(config.palettes) do options[#options + 1] = palette.name end
+		if #options == 0 then options[1] = L("(nenhuma)", "(none)", "(ninguna)") end
+		return options
+	end
+
+	local function updatePalettePreview()
+		local palette = state.paletteName and findPalette(state.paletteName)
+		for i = 1, MAX_PALETTE_COLORS do
+			local hex = palette and palette.colors[i]
+			local color = hex and byHex[hex] and byHex[hex].color3 or P.surface
+			if palettePickers[i] then pcall(function() palettePickers[i]:Set(color) end) end
+		end
+		local out = {}
+		if palette then
+			for i, hex in ipairs(palette.colors) do
+				local e = byHex[hex]
+				out[#out + 1] = i .. ". " .. e.name .. "  " .. e.hex
+			end
+			if #out == 0 then
+				out[1] = L("Paleta vazia. Selecione uma cor e use Adicionar cor selecionada.",
+					"Empty palette. Select a color and use Add selected color.",
+					"Paleta vacia. Selecciona un color y usa Anadir color seleccionado.")
+			end
+		else
+			out[1] = L("Nenhuma paleta selecionada.", "No palette selected.", "Ninguna paleta seleccionada.")
+		end
+		if palettePreviewParagraph then
+			pcall(function()
+				palettePreviewParagraph:Set({
+					Title = palette and (palette.name .. " (" .. #palette.colors .. "/" .. MAX_PALETTE_COLORS .. ")") or "Palette Preview",
+					Content = table.concat(out, "\n"),
+				})
+			end)
+		end
+	end
+
+	local function refreshPaletteDropdown()
+		refreshing = true
+		if paletteDropdown then pcall(function() paletteDropdown:Refresh(paletteOptions()) end) end
+		refreshing = false
+		updatePalettePreview()
+	end
+
+	local function requirePalette()
+		local palette = state.paletteName and findPalette(state.paletteName)
+		if not palette then
+			notify(L("Paletas", "Palettes", "Paletas"), L("Selecione ou crie uma paleta primeiro.", "Select or create a palette first.", "Selecciona o crea una paleta primero."), 3)
+			return nil
+		end
+		return palette
+	end
+
+	local palettesTitle = L("Paletas", "Palettes", "Paletas")
+
+	csTab:CreateInput({
+		Name = L("Nome da paleta", "Palette name", "Nombre de la paleta"),
+		PlaceholderText = L("digite e use Criar ou Renomear", "type and use Create or Rename", "escribe y usa Crear o Renombrar"),
+		RemoveTextAfterFocusLost = false,
+		Callback = safe(function(text)
+			state.typedPaletteName = cleanName(text)
+		end),
+	})
+
+	csTab:CreateButton({
+		Name = L("Criar paleta", "Create palette", "Crear paleta"),
+		Callback = safe(function()
+			local name = state.typedPaletteName
+			if name == "" then notify(palettesTitle, L("Digite um nome primeiro.", "Type a name first.", "Escribe un nombre primero."), 3) return end
+			if #config.palettes >= MAX_PALETTES then notify(palettesTitle, L("Limite de ", "Limit of ", "Limite de ") .. MAX_PALETTES .. L(" paletas.", " palettes.", " paletas."), 3) return end
+			if paletteNameTaken(name) then notify(palettesTitle, L("Ja existe uma paleta com esse nome.", "A palette with that name already exists.", "Ya existe una paleta con ese nombre."), 3) return end
+			table.insert(config.palettes, { name = name, colors = {} })
+			state.paletteName = name
+			saveConfig()
+			refreshPaletteDropdown()
+			notify(palettesTitle, L("Paleta criada: ", "Palette created: ", "Paleta creada: ") .. name, 2)
+		end),
+	})
+
+	paletteDropdown = csTab:CreateDropdown({
+		Name = L("Paleta", "Palette", "Paleta"),
+		Options = paletteOptions(),
+		CurrentOption = { paletteOptions()[1] },
+		MultipleOptions = false,
+		Callback = safe(function(option)
+			if refreshing then return end
+			local value = firstOption(option)
+			if value and findPalette(value) then
+				state.paletteName = value
+				updatePalettePreview()
+			end
+		end),
+	})
+
+	csTab:CreateButton({
+		Name = L("Adicionar cor selecionada a paleta", "Add selected color to palette", "Anadir color seleccionado a la paleta"),
+		Callback = safe(function()
+			local e = requireSelection()
+			local palette = e and requirePalette()
+			if not palette then return end
+			if #palette.colors >= MAX_PALETTE_COLORS then
+				notify(palettesTitle, L("A paleta ja tem ", "The palette already has ", "La paleta ya tiene ") .. MAX_PALETTE_COLORS .. L(" cores.", " colors.", " colores."), 3)
+				return
+			end
+			if indexOf(palette.colors, e.hex) then
+				notify(palettesTitle, L("Essa cor ja esta na paleta.", "That color is already in the palette.", "Ese color ya esta en la paleta."), 3)
+				return
+			end
+			table.insert(palette.colors, e.hex)
+			saveConfig()
+			updatePalettePreview()
+		end),
+	})
+
+	csTab:CreateButton({
+		Name = L("Remover ultima cor da paleta", "Remove last color from palette", "Quitar ultimo color de la paleta"),
+		Callback = safe(function()
+			local palette = requirePalette()
+			if not palette then return end
+			if #palette.colors == 0 then notify(palettesTitle, L("A paleta ja esta vazia.", "The palette is already empty.", "La paleta ya esta vacia."), 3) return end
+			table.remove(palette.colors)
+			saveConfig()
+			updatePalettePreview()
+		end),
+	})
+
+	csTab:CreateButton({
+		Name = L("Renomear paleta (usa o nome digitado)", "Rename palette (uses the typed name)", "Renombrar paleta (usa el nombre escrito)"),
+		Callback = safe(function()
+			local palette = requirePalette()
+			if not palette then return end
+			local name = state.typedPaletteName
+			if name == "" then notify(palettesTitle, L("Digite o novo nome primeiro.", "Type the new name first.", "Escribe el nuevo nombre primero."), 3) return end
+			if paletteNameTaken(name, palette) then notify(palettesTitle, L("Ja existe uma paleta com esse nome.", "A palette with that name already exists.", "Ya existe una paleta con ese nombre."), 3) return end
+			palette.name = name
+			state.paletteName = name
+			saveConfig()
+			refreshPaletteDropdown()
+		end),
+	})
+
+	csTab:CreateButton({
+		Name = L("Excluir paleta", "Delete palette", "Eliminar paleta"),
+		Callback = safe(function()
+			local palette, index = nil, nil
+			if state.paletteName then palette, index = findPalette(state.paletteName) end
+			if not palette then notify(palettesTitle, L("Selecione uma paleta primeiro.", "Select a palette first.", "Selecciona una paleta primero."), 3) return end
+			table.remove(config.palettes, index)
+			state.paletteName = config.palettes[1] and config.palettes[1].name or nil
+			saveConfig()
+			refreshPaletteDropdown()
+			notify(palettesTitle, L("Paleta excluida: ", "Palette deleted: ", "Paleta eliminada: ") .. palette.name, 2)
+		end),
+	})
+
+	csTab:CreateSection("Palette Preview")
+
+	palettePreviewParagraph = csTab:CreateParagraph({
+		Title = "Palette Preview",
+		Content = L("Nenhuma paleta selecionada.", "No palette selected.", "Ninguna paleta seleccionada."),
+	})
+	for i = 1, MAX_PALETTE_COLORS do
+		palettePickers[i] = csTab:CreateColorPicker({
+			Name = L("Cor ", "Color ", "Color ") .. i,
+			Color = P.surface,
+			Callback = function() end,
+		})
+	end
+
+	-- usado pelo PRESET MANAGER depois de carregar um preset
+	hooks.reloadColorData = function()
+		config.favorites = cleanList(config.favorites)
+		config.history = cleanList(config.history)
+		cleanPalettes()
+		state.paletteName = config.palettes[1] and config.palettes[1].name or nil
+		refreshColorList()
+		updateInfo()
+		refreshPaletteDropdown()
+	end
+
+	state.paletteName = config.palettes[1] and config.palettes[1].name or nil
+	refreshColorList()
+	updateInfo()
+	updateCompare()
+	refreshPaletteDropdown()
+end
+
+----------------------------------------------------------------
+-- PRESET MANAGER
+----------------------------------------------------------------
+do
+	local pmTab = window:CreateTab("PRESET MANAGER")
+	local MAX_PRESETS = 20
+	local title = "Presets"
+
+	local selectedName = nil
+	local typedName = ""
+	local importText = ""
+	local presetDropdown, infoParagraph
+	local refreshing = false
+
+	local function deepCopy(value)
+		if type(value) ~= "table" then return value end
+		local out = {}
+		for k, v in pairs(value) do out[k] = deepCopy(v) end
+		return out
+	end
+
+	local function snapshot()
+		return {
+			language = config.language,
+			theme = config.theme,
+			notifications = config.notifications,
+			favorites = deepCopy(config.favorites),
+			palettes = deepCopy(config.palettes),
+		}
+	end
+
+	-- valida e limpa dados vindos de um preset salvo ou colado
+	local function sanitize(data)
+		if type(data) ~= "table" then return nil end
+		local clean = {
+			language = LANG_LABELS[data.language] and data.language or config.language,
+			theme = THEME_SET[data.theme] and data.theme or config.theme,
+			notifications = data.notifications ~= false,
+			favorites = {},
+			palettes = {},
+		}
+		if type(data.favorites) == "table" then clean.favorites = cleanList(data.favorites) end
+		if type(data.palettes) == "table" then
+			local seen = {}
+			for _, p in ipairs(data.palettes) do
+				if #clean.palettes >= MAX_PALETTES then break end
+				if type(p) == "table" and type(p.name) == "string" and type(p.colors) == "table" then
+					local name = cleanName(p.name)
+					if name ~= "" and not seen[name:lower()] then
+						seen[name:lower()] = true
+						local list = cleanList(p.colors)
+						while #list > MAX_PALETTE_COLORS do table.remove(list) end
+						clean.palettes[#clean.palettes + 1] = { name = name, colors = list }
+					end
+				end
+			end
+		end
+		return clean
+	end
+
+	local function findPreset(name)
+		for i, preset in ipairs(config.presets) do
+			if preset.name == name then return preset, i end
+		end
+		return nil
+	end
+
+	local function cleanPresets()
+		local out = {}
+		for _, preset in ipairs(config.presets) do
+			if type(preset) == "table" and type(preset.name) == "string" then
+				local clean = sanitize(preset.data)
+				if clean then
+					preset.data = clean
+					out[#out + 1] = preset
+				end
+			end
+		end
+		config.presets = out
+	end
+	cleanPresets()
+
+	local function presetOptions()
+		local options = {}
+		for _, preset in ipairs(config.presets) do options[#options + 1] = preset.name end
+		if #options == 0 then options[1] = L("(nenhum)", "(none)", "(ninguno)") end
+		return options
+	end
+
+	local function updateInfo()
+		local preset = selectedName and findPreset(selectedName)
+		if not infoParagraph then return end
+		pcall(function()
+			if preset then
+				local d = preset.data
+				infoParagraph:Set({
+					Title = preset.name,
+					Content = table.concat({
+						L("Idioma: ", "Language: ", "Idioma: ") .. (LANG_LABELS[d.language] or d.language),
+						L("Tema: ", "Theme: ", "Tema: ") .. themeLabel(d.theme),
+						L("Favoritos: ", "Favorites: ", "Favoritos: ") .. #d.favorites,
+						L("Paletas: ", "Palettes: ", "Paletas: ") .. #d.palettes,
+					}, "\n"),
+				})
+			else
+				infoParagraph:Set({
+					Title = L("Nenhum preset selecionado", "No preset selected", "Ningun preset seleccionado"),
+					Content = L("Salve o estado atual ou escolha um preset.", "Save the current state or pick a preset.", "Guarda el estado actual o elige un preset."),
+				})
+			end
+		end)
+	end
+
+	local function refreshDropdown()
+		refreshing = true
+		if presetDropdown then pcall(function() presetDropdown:Refresh(presetOptions()) end) end
+		refreshing = false
+		updateInfo()
+	end
+
+	local function requirePreset()
+		local preset = selectedName and findPreset(selectedName)
+		if not preset then
+			notify(title, L("Selecione um preset primeiro.", "Select a preset first.", "Selecciona un preset primero."), 3)
+			return nil
+		end
+		return preset
+	end
+
+	local function applyPreset(preset)
+		local clean = sanitize(preset.data)
+		if not clean then
+			notify(title, L("Preset invalido.", "Invalid preset.", "Preset invalido."), 4)
+			return
+		end
+		local needsRestart = clean.language ~= config.language or clean.theme ~= config.theme
+		config.language = clean.language
+		config.theme = clean.theme
+		config.notifications = clean.notifications
+		config.favorites = clean.favorites
+		config.palettes = clean.palettes
+		saveConfig()
+		if hooks.reloadColorData then hooks.reloadColorData() end
+		local message = L("Preset carregado: ", "Preset loaded: ", "Preset cargado: ") .. preset.name
+		if needsRestart then
+			message = message .. L(". Idioma e tema valem ao executar o script de novo.",
+				". Language and theme apply when you run the script again.",
+				". Idioma y tema se aplican al ejecutar el script de nuevo.")
+		end
+		notify(title, message, 5, true)
+	end
+
+	pmTab:CreateSection(L("Salvar e organizar", "Save and organize", "Guardar y organizar"))
+
+	pmTab:CreateParagraph({
+		Title = L("O que um preset guarda", "What a preset stores", "Que guarda un preset"),
+		Content = L("Idioma, tema, notificacoes, favoritos e paletas personalizadas.",
+			"Language, theme, notifications, favorites and custom palettes.",
+			"Idioma, tema, notificaciones, favoritos y paletas personalizadas."),
+	})
+
+	pmTab:CreateInput({
+		Name = L("Nome do preset", "Preset name", "Nombre del preset"),
+		PlaceholderText = L("digite e use Salvar ou Renomear", "type and use Save or Rename", "escribe y usa Guardar o Renombrar"),
+		RemoveTextAfterFocusLost = false,
+		Callback = safe(function(text)
+			typedName = cleanName(text)
+		end),
+	})
+
+	pmTab:CreateButton({
+		Name = L("Salvar estado atual como preset", "Save current state as preset", "Guardar estado actual como preset"),
+		Callback = safe(function()
+			if typedName == "" then notify(title, L("Digite um nome primeiro.", "Type a name first.", "Escribe un nombre primero."), 3) return end
+			local existing = findPreset(typedName)
+			if existing then
+				existing.data = snapshot()
+				notify(title, L("Preset atualizado: ", "Preset updated: ", "Preset actualizado: ") .. typedName, 3)
+			else
+				if #config.presets >= MAX_PRESETS then
+					notify(title, L("Limite de ", "Limit of ", "Limite de ") .. MAX_PRESETS .. " presets.", 3)
+					return
+				end
+				table.insert(config.presets, { name = typedName, data = snapshot() })
+				notify(title, L("Preset salvo: ", "Preset saved: ", "Preset guardado: ") .. typedName, 3)
+			end
+			selectedName = typedName
+			saveConfig()
+			refreshDropdown()
+		end),
+	})
+
+	presetDropdown = pmTab:CreateDropdown({
+		Name = "Preset",
+		Options = presetOptions(),
+		CurrentOption = { presetOptions()[1] },
+		MultipleOptions = false,
+		Callback = safe(function(option)
+			if refreshing then return end
+			local value = firstOption(option)
+			if value and findPreset(value) then
+				selectedName = value
+				updateInfo()
+			end
+		end),
+	})
+
+	infoParagraph = pmTab:CreateParagraph({
+		Title = L("Nenhum preset selecionado", "No preset selected", "Ningun preset seleccionado"),
+		Content = L("Salve o estado atual ou escolha um preset.", "Save the current state or pick a preset.", "Guarda el estado actual o elige un preset."),
+	})
+
+	pmTab:CreateButton({
+		Name = L("Carregar preset selecionado", "Load selected preset", "Cargar preset seleccionado"),
+		Callback = safe(function()
+			local preset = requirePreset()
+			if preset then applyPreset(preset) end
+		end),
+	})
+
+	pmTab:CreateButton({
+		Name = L("Renomear preset (usa o nome digitado)", "Rename preset (uses the typed name)", "Renombrar preset (usa el nombre escrito)"),
+		Callback = safe(function()
+			local preset = requirePreset()
+			if not preset then return end
+			if typedName == "" then notify(title, L("Digite o novo nome primeiro.", "Type the new name first.", "Escribe el nuevo nombre primero."), 3) return end
+			local other = findPreset(typedName)
+			if other and other ~= preset then notify(title, L("Ja existe um preset com esse nome.", "A preset with that name already exists.", "Ya existe un preset con ese nombre."), 3) return end
+			preset.name = typedName
+			selectedName = typedName
+			saveConfig()
+			refreshDropdown()
+		end),
+	})
+
+	pmTab:CreateButton({
+		Name = L("Excluir preset", "Delete preset", "Eliminar preset"),
+		Callback = safe(function()
+			local preset = requirePreset()
+			if not preset then return end
+			local _, index = findPreset(preset.name)
+			table.remove(config.presets, index)
+			selectedName = config.presets[1] and config.presets[1].name or nil
+			saveConfig()
+			refreshDropdown()
+			notify(title, L("Preset excluido: ", "Preset deleted: ", "Preset eliminado: ") .. preset.name, 3)
+		end),
+	})
+
+	pmTab:CreateSection(L("Compartilhar", "Share", "Compartir"))
+
+	pmTab:CreateButton({
+		Name = L("Copiar preset selecionado (texto)", "Copy selected preset (text)", "Copiar preset seleccionado (texto)"),
+		Callback = safe(function()
+			local preset = requirePreset()
+			if not preset then return end
+			local ok, encoded = pcall(function()
+				return HttpService:JSONEncode({ name = preset.name, data = preset.data })
+			end)
+			if ok then
+				copyText(encoded, L("Preset copiado", "Preset copied", "Preset copiado"))
+			else
+				notify(title, L("Falha ao exportar o preset.", "Failed to export the preset.", "Fallo al exportar el preset."), 4)
+			end
+		end),
+	})
+
+	pmTab:CreateInput({
+		Name = L("Colar preset exportado", "Paste exported preset", "Pegar preset exportado"),
+		PlaceholderText = L("cole o texto aqui e use Importar", "paste the text here and use Import", "pega el texto aqui y usa Importar"),
+		RemoveTextAfterFocusLost = false,
+		Callback = safe(function(text)
+			importText = tostring(text or "")
+		end),
+	})
+
+	pmTab:CreateButton({
+		Name = L("Importar preset do texto colado", "Import preset from pasted text", "Importar preset del texto pegado"),
+		Callback = safe(function()
+			if importText == "" then notify(title, L("Cole o texto do preset primeiro.", "Paste the preset text first.", "Pega el texto del preset primero."), 3) return end
+			local ok, decoded = pcall(function() return HttpService:JSONDecode(importText) end)
+			if not ok or type(decoded) ~= "table" then
+				notify(title, L("Texto invalido: nao e um preset.", "Invalid text: not a preset.", "Texto invalido: no es un preset."), 4)
+				return
+			end
+			local clean = sanitize(decoded.data or decoded)
+			if not clean then
+				notify(title, L("Texto invalido: nao e um preset.", "Invalid text: not a preset.", "Texto invalido: no es un preset."), 4)
+				return
+			end
+			if #config.presets >= MAX_PRESETS then
+				notify(title, L("Limite de ", "Limit of ", "Limite de ") .. MAX_PRESETS .. " presets.", 3)
+				return
+			end
+			local baseName = cleanName(type(decoded.name) == "string" and decoded.name or "")
+			if baseName == "" then baseName = L("Importado", "Imported", "Importado") end
+			local name, n = baseName, 1
+			while findPreset(name) do
+				n += 1
+				name = baseName:sub(1, 20) .. " " .. n
+			end
+			table.insert(config.presets, { name = name, data = clean })
+			selectedName = name
+			saveConfig()
+			refreshDropdown()
+			notify(title, L("Preset importado: ", "Preset imported: ", "Preset importado: ") .. name, 3)
+		end),
+	})
+
+	selectedName = config.presets[1] and config.presets[1].name or nil
+	refreshDropdown()
+end
+
+----------------------------------------------------------------
+-- SETTINGS
+----------------------------------------------------------------
+do
+	local stTab = window:CreateTab("SETTINGS")
+	local title = L("Configuracoes", "Settings", "Configuracion")
+
+	stTab:CreateSection(L("Idioma", "Language", "Idioma"))
+
+	local langOptions, langByLabel = {}, {}
+	for _, id in ipairs(LANG_IDS) do
+		langOptions[#langOptions + 1] = LANG_LABELS[id]
+		langByLabel[LANG_LABELS[id]] = id
+	end
+
+	stTab:CreateDropdown({
+		Name = L("Idioma da interface", "Interface language", "Idioma de la interfaz"),
+		Options = langOptions,
+		CurrentOption = { LANG_LABELS[config.language] },
+		MultipleOptions = false,
+		Callback = safe(function(option)
+			local id = langByLabel[firstOption(option)]
+			if id and id ~= config.language then
+				config.language = id
+				saveConfig()
+				notify(title, L("Idioma salvo. Vale ao executar o script de novo.",
+					"Language saved. It applies when you run the script again.",
+					"Idioma guardado. Se aplica al ejecutar el script de nuevo."), 5, true)
+			end
+		end),
+	})
+
+	stTab:CreateSection(L("Tema", "Theme", "Tema"))
+
+	local themeOptions, themeByLabel = {}, {}
+	for _, id in ipairs(THEME_IDS) do
+		themeOptions[#themeOptions + 1] = themeLabel(id)
+		themeByLabel[themeLabel(id)] = id
+	end
+
+	stTab:CreateDropdown({
+		Name = L("Tema da interface", "Interface theme", "Tema de la interfaz"),
+		Options = themeOptions,
+		CurrentOption = { themeLabel(config.theme) },
+		MultipleOptions = false,
+		Callback = safe(function(option)
+			local id = themeByLabel[firstOption(option)]
+			if id and id ~= config.theme then
+				config.theme = id
+				saveConfig()
+				notify(title, L("Tema salvo. Vale ao executar o script de novo.",
+					"Theme saved. It applies when you run the script again.",
+					"Tema guardado. Se aplica al ejecutar el script de nuevo."), 5, true)
+			end
+		end),
+	})
+
+	stTab:CreateParagraph({
+		Title = L("Sobre os temas", "About themes", "Sobre los temas"),
+		Content = L("Midnight Blue e o tema do projeto. Os outros sao temas embutidos do Rayfield; se algum nao existir no seu build, o script volta para o Midnight Blue.",
+			"Midnight Blue is the project theme. The others are built-in Rayfield themes; if one does not exist in your build, the script falls back to Midnight Blue.",
+			"Midnight Blue es el tema del proyecto. Los demas son temas integrados de Rayfield; si alguno no existe en tu build, el script vuelve a Midnight Blue."),
+	})
+
+	stTab:CreateSection(L("Preferencias", "Preferences", "Preferencias"))
+
+	stTab:CreateToggle({
+		Name = L("Mostrar notificacoes", "Show notifications", "Mostrar notificaciones"),
+		CurrentValue = config.notifications,
+		Callback = safe(function(value)
+			local newValue = value and true or false
+			if newValue ~= config.notifications then
+				config.notifications = newValue
+				saveConfig()
+			end
+		end),
+	})
+
+	stTab:CreateButton({
+		Name = L("Restaurar configuracoes (mantem cores e presets)", "Reset settings (keeps colors and presets)", "Restablecer configuracion (mantiene colores y presets)"),
+		Callback = safe(function()
+			config.language = "pt"
+			config.theme = "MidnightBlue"
+			config.notifications = true
+			saveConfig()
+			notify(title, L("Configuracoes restauradas. Valem ao executar o script de novo.",
+				"Settings reset. They apply when you run the script again.",
+				"Configuracion restablecida. Se aplica al ejecutar el script de nuevo."), 5, true)
+		end),
+	})
+
+	stTab:CreateSection(L("Armazenamento", "Storage", "Almacenamiento"))
+
+	stTab:CreateLabel(L("Persistencia em arquivo: ", "File persistence: ", "Persistencia en archivo: ")
+		.. (caps.persistent and L("ativa", "active", "activa") or L("indisponivel (dados so na memoria)", "unavailable (data in memory only)", "no disponible (datos solo en memoria)")))
+end
+
+----------------------------------------------------------------
+-- CREDITS
+----------------------------------------------------------------
+do
+	local crTab = window:CreateTab("CREDITS")
+
+	crTab:CreateSection("ReiBacon Build Suite")
+	crTab:CreateParagraph({
+		Title = "Build smarter. Create better.",
+		Content = L("Criador: ReiBacon\nVersao: ", "Creator: ReiBacon\nVersion: ", "Creador: ReiBacon\nVersion: ") .. VERSION,
+	})
+
+	crTab:CreateSection(L("Biblioteca", "Library", "Biblioteca"))
+	crTab:CreateParagraph({
+		Title = "Rayfield",
+		Content = L("Interface feita com a biblioteca Rayfield, da Sirius.",
+			"Interface built with the Rayfield library, by Sirius.",
+			"Interfaz hecha con la biblioteca Rayfield, de Sirius."),
+	})
+
+	crTab:CreateSection(L("Colaboradores", "Contributors", "Colaboradores"))
+	crTab:CreateLabel(L("Nenhum colaborador informado ainda.", "No contributors listed yet.", "Ningun colaborador indicado todavia."))
+end
+
+----------------------------------------------------------------
+-- inicializacao
+----------------------------------------------------------------
+saveConfig()
+notify("ReiBacon Build Suite", L("Carregado (", "Loaded (", "Cargado (") .. #colors .. L(" cores, v", " colors, v", " colores, v") .. VERSION .. ").", 4)
